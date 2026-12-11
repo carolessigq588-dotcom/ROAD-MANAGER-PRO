@@ -16,11 +16,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Extract project ZIP
         run: |
           set -e
-          ZIP_FILE=$(find . -maxdepth 1 -iname '*.zip' -print -quit)
+
+          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
             echo "ZIP file not found"
@@ -30,7 +33,9 @@ jobs:
           mkdir -p /tmp/road-project
 
           python3 - "$ZIP_FILE" <<'PY'
-          import sys, zipfile, pathlib
+          import sys
+          import zipfile
+          import pathlib
 
           archive = sys.argv[1]
           destination = pathlib.Path("/tmp/road-project").resolve()
@@ -38,26 +43,29 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               for item in z.infolist():
                   target = (destination / item.filename).resolve()
-                  if destination not in target.parents and target != destination:
-                      raise SystemExit("Unsafe ZIP path")
+                  if not target.is_relative_to(destination):
+                      raise SystemExit("Unsafe ZIP path detected")
               z.extractall(destination)
 
           candidates = list(destination.rglob("package.json"))
 
           if len(candidates) != 1:
-              raise SystemExit("Could not identify project package.json")
+              raise SystemExit("Could not identify project folder")
 
           source = candidates[0].parent
           print("Project:", source)
 
           import shutil
+
           for item in source.iterdir():
               target = pathlib.Path.cwd() / item.name
+
               if target.exists():
                   if target.is_dir():
                       shutil.rmtree(target)
                   else:
                       target.unlink()
+
               if item.is_dir():
                   shutil.copytree(item, target)
               else:
@@ -73,6 +81,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Extract ROAD CALCULATOR PRO project" || echo "No changes"
+
+          git add -A -- . ':!.github/workflows/**'
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "Extract ROAD CALCULATOR PRO project"
           git push

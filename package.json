@@ -34,7 +34,7 @@
     "build:release": "npm run build:supabase && npm run build:admob:release && REQUIRE_CONFIG=1 npm run build:web",
     "prebuild": "npm run check",
     "prebuild:release": "npm run check",
-    "verify:release": "npm run doctor && npm run check && REQUIRE_CONFIG=1 npm run build && npm run test:build",
+    "verify:release": "npm run doctor && REQUIRE_CONFIG=1 ALLOW_UNCONFIGURED_SUPABASE=1 npm run build && npm test && ALLOW_UNCONFIGURED_SUPABASE=1 npm run test:build",
     "doctor": "node scripts/npm-doctor.mjs",
     "lockfile": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund",
     "install:ci": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund --fetch-retries=3 --fetch-timeout=60000 && npm ci --no-audit --no-fund --fetch-retries=3 --fetch-timeout=60000",

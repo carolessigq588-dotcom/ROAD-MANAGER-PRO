@@ -10,20 +10,30 @@ const cfg = JSON.parse(await readFile('app-config.json', 'utf8'));
 // public Supabase URL and publishable/anon key are allowed here.
 const supabaseUrl = process.env.SUPABASE_URL || cfg.supabaseUrl || '';
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || cfg.supabaseKey || '';
-// Never lock users out when cloud credentials are absent in a preview/local build.
-// Production builds remain strict and fail above if credentials are missing.
 const requestedAccountGate = process.env.SUPABASE_REQUIRE_ACCOUNT === '0' ? false : (process.env.SUPABASE_REQUIRE_ACCOUNT === '1' || cfg.requireAccount === true);
-const requireAccount = Boolean(requestedAccountGate && supabaseUrl && supabaseKey);
+const hasSupabase = Boolean(supabaseUrl && supabaseKey);
 const strict = process.env.REQUIRE_CONFIG === '1';
+const allowUnconfiguredSupabase = process.env.ALLOW_UNCONFIGURED_SUPABASE === '1';
 const problems = [];
-if (strict && requestedAccountGate && (!supabaseUrl || !supabaseKey)) problems.push('Account login is required but Supabase public configuration is missing');
+if (!hasSupabase) {
+  const message = 'Cloud login and synchronization require SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY).';
+  if (strict && !allowUnconfiguredSupabase) problems.push(message);
+  else console.warn(`WARNING: ${message} Building in local-only mode.`);
+}
 if (!cfg.supportEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cfg.supportEmail)) problems.push('supportEmail in app-config.json is missing or invalid');
-if (!/^https:\/\/[a-z0-9-]{8,}\.supabase\.co$/i.test(supabaseUrl) || /YOUR_|PROJECT_REF|REPLACE/i.test(supabaseUrl)) problems.push('SUPABASE_URL must be the real URL of the new Supabase project (https://PROJECT_REF.supabase.co)');
-if (!/^(sb_publishable_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9._-]{30,})$/.test(supabaseKey) || /REPLACE|YOUR_/i.test(supabaseKey)) problems.push('SUPABASE_PUBLISHABLE_KEY (or legacy anon key) is missing, a placeholder, or invalid');
-if (supabaseUrl && supabaseKey && !/^https:\/\/[a-z0-9-]{8,}\.supabase\.co$/i.test(supabaseUrl)) problems.push('Supabase URL must use the official https://<project-ref>.supabase.co format');
+if (supabaseUrl && (!/^https:\/\/[a-z0-9-]{8,}\.supabase\.co$/i.test(supabaseUrl) || /YOUR_|PROJECT_REF|REPLACE/i.test(supabaseUrl))) problems.push('SUPABASE_URL must be a real Supabase project URL (https://<project-ref>.supabase.co)');
+if (supabaseKey && (!/^(sb_publishable_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9._-]{30,})$/.test(supabaseKey) || /REPLACE|YOUR_/i.test(supabaseKey))) problems.push('SUPABASE_PUBLISHABLE_KEY (or legacy anon key) is a placeholder or invalid');
+if (strict && hasSupabase && !requestedAccountGate) problems.push('Cloud-enabled production output must require an authenticated account');
 for (const p of problems) console.warn('WARNING: ' + p);
 if (strict && problems.length) throw new Error('Release build blocked: ' + problems.join('; '));
-if (strict && !requestedAccountGate) console.warn('WARNING: Account gate is disabled for this release build.');
+
+const emittedConfig = 'window.REP_CONFIG=' + JSON.stringify({
+  supabaseUrl: hasSupabase ? supabaseUrl : '',
+  supabaseKey: hasSupabase ? supabaseKey : '',
+  supportEmail: cfg.supportEmail || '',
+  requireAccount: hasSupabase && requestedAccountGate
+}) + ';\n';
+if (/service_role|sb_secret_|sk-[A-Za-z0-9_-]{15,}/i.test(emittedConfig)) throw new Error('A server-side secret was detected in the public runtime config.');
 
 // Bundle Capacitor's native local-notification plugin when dependencies are installed.
 // A no-op browser adapter keeps static/web previews buildable without node_modules.
@@ -50,9 +60,7 @@ for (const file of optional) {
 }
 
 // Runtime config (public values only: Supabase publishable/anon key is designed to be public).
-await writeFile('www/app-config.js', 'window.REP_CONFIG=' + JSON.stringify({
-  supabaseUrl, supabaseKey, supportEmail: cfg.supportEmail || '', requireAccount
-}) + ';\n');
+await writeFile('www/app-config.js', emittedConfig);
 
 // Keep the service-worker cache version aligned with package.json on every release.
 const packageMeta = JSON.parse(await readFile('package.json', 'utf8'));
@@ -75,8 +83,4 @@ for (const ref of new Set(localRefs)) {
 for (const file of required) {
   if (!existsSync(`www/${file}`)) throw new Error(`Build output is missing required file: www/${file}`);
 }
-const emittedConfig = await readFile('www/app-config.js', 'utf8');
-if (strict && (!supabaseUrl || !supabaseKey)) throw new Error('Production output cannot be generated without Supabase URL and publishable key.');
-if (strict && !emittedConfig.includes('requireAccount:true')) throw new Error('Production output must require an authenticated account.');
-if (/service_role|sb_secret_|sk-[A-Za-z0-9_-]{15,}/i.test(emittedConfig)) throw new Error('A server-side secret was detected in the public runtime config.');
 console.log(`Prepared www/ successfully. Verified ${new Set(localRefs).size} local HTML asset references and ${required.length} required build files.`);

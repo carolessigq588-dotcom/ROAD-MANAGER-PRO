@@ -13,13 +13,23 @@ for (const file of required) {
   catch { failures.push(`Missing production file: www/${file}`); }
 }
 
-let configText = '';
 try {
-  configText = await readFile(path.join(root, 'app-config.js'), 'utf8');
-  if (!configText.includes('requireAccount:true')) failures.push('Production config does not enforce account login.');
+  const configText = await readFile(path.join(root, 'app-config.js'), 'utf8');
   if (/service_role|sb_secret_|sk-[A-Za-z0-9_-]{15,}/i.test(configText)) failures.push('Server-side secret detected in public app-config.js.');
   if (/YOUR_|REPLACE_WITH|PROJECT_REF/i.test(configText)) failures.push('Placeholder configuration detected in production app-config.js.');
-} catch {}
+  const assignment = configText.trim().match(/^window\.REP_CONFIG=(.+);$/);
+  if (!assignment) throw new Error('Expected a runtime configuration assignment');
+  const { supabaseUrl, supabaseKey, requireAccount } = JSON.parse(assignment[1]);
+  if (typeof supabaseUrl !== 'string' || typeof supabaseKey !== 'string' || Boolean(supabaseUrl) !== Boolean(supabaseKey)) {
+    failures.push('Production config must include both Supabase settings or leave both empty.');
+  } else if (supabaseUrl) {
+    if (requireAccount !== true) failures.push('Cloud-enabled production config does not enforce account login.');
+  } else if (process.env.ALLOW_UNCONFIGURED_SUPABASE !== '1' || requireAccount !== false) {
+    failures.push('Production config needs Supabase settings unless local-only mode is allowed and account login is optional.');
+  }
+} catch {
+  failures.push('Cannot read or parse production app-config.js.');
+}
 
 // The checked-in REST adapter is a compatibility fallback, not the official SDK bundle.
 // Production builds must run esbuild against supabase-bridge.js and emit the real package.

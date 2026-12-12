@@ -1,6 +1,7 @@
 import { readdir, readFile, access, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { checkReleasePipelines } from './check-release-pipelines.mjs';
 
 const root = process.cwd();
 const failures = [];
@@ -116,10 +117,7 @@ const gitignore = await readFile('.gitignore', 'utf8');
 for (const source of ['supabase/functions/road-ai-assistant/index.ts','supabase/functions/delete-account/index.ts','supabase/functions/queue-notification-campaign/index.ts']) {
   if (gitignore.split(/\r?\n/).some(line => line.trim() === source)) failures.push(`Git ignore must not exclude deployable Edge Function source: ${source}`);
 }
-for (const workflow of ['.github/workflows/ci-network-build.yml','.github/workflows/pages.yml','.github/workflows/verify.yml','.github/workflows/android-apk.yml']) {
-  const content = await readFile(workflow, 'utf8');
-  if (!content.includes('npm test')) failures.push(`${workflow} must run the full regression suite before release/build.`);
-}
+failures.push(...await checkReleasePipelines(netlify, pkg.scripts));
 
 const cap = JSON.parse(await readFile('capacitor.config.json', 'utf8'));
 if (cap.webDir !== 'www' || !cap.appId) failures.push('Capacitor configuration is incomplete.');

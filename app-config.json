@@ -1,7 +1,6 @@
-
 {
   "supabaseUrl": "https://djwgidgevuzmcmvhbzxt.supabase.co",
   "supabaseKey": "sb_publishable_wAsPPDheUwdciu-VrFOoGA_f-dm-YK1",
-  "requireAccount": true,
+  "requireAccount": false,
   "supportEmail": "diefmostafa145@gmail.com"
 }

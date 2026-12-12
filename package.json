@@ -2,7 +2,7 @@
   "name": "road-calculator-pro",
   "version": "78.0.0",
   "private": true,
-  "description": "ROAD CALCULATOR PRO v77 - simplified navigation and smoother field entry",
+  "description": "ROAD CALCULATOR PRO v79 - classic layout refresh and optional cloud sync",
   "scripts": {
     "build:web": "node build-web.mjs",
     "build": "npm run build:supabase && npm run build:admob && npm run build:web",

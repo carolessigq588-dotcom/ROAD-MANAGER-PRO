@@ -593,7 +593,7 @@ function boot() {
   if (window.REP_SUPABASE_READY?.then) window.REP_SUPABASE_READY.then(() => setTimeout(hookAuth, 0)).catch(() => {});
   window.addEventListener('online', () => setTimeout(hookAuth, 400));
   if (cfg().requireAccount) setTimeout(async () => { await refreshUser(); if (!authUser) openAuth('signin'); }, 700);
-  const needPrompt = cfg().supabaseUrl && cfg().supabaseKey && (cfg().requireAccount || !localStorage.getItem(SEEN_KEY));
+  const needPrompt = Boolean(cfg().requireAccount && cfg().supabaseUrl && cfg().supabaseKey && !localStorage.getItem(SEEN_KEY));
   if (needPrompt) setTimeout(async () => { await refreshUser(); if (!authUser && cloudReady()) openAuth('signup'); }, 900);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

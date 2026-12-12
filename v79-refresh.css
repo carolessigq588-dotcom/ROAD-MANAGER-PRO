@@ -1,0 +1,24 @@
+/* V79: retain the classic information architecture; refresh only the palette and mobile navigation placement. */
+:root{--navy:#102b46;--navy2:#174b68;--gold:#35c6bd;--bg:#eef4f7;--card:#ffffff;--text:#172f43;--muted:#647b8b;--line:#d7e4e9;--accent:#35c6bd;--shadow:0 8px 26px rgba(16,43,70,.09)}
+body{background:var(--bg);color:var(--text)}
+.topbar{background:linear-gradient(112deg,#102b46 0%,#174b68 58%,#187d83 100%);border-bottom:1px solid rgba(255,255,255,.15)}
+.logo,.avatar{background:#35c6bd;color:#102b46}
+.primary{background:linear-gradient(135deg,#45d2c5,#22aaa8);color:#082f3b;box-shadow:0 5px 14px rgba(30,174,169,.18)}
+.secondary{background:#dceef0;color:#174b68}
+.nav-item:hover,.nav-item.active{background:#35c6bd;color:#102b46}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:#35c6bd}
+.hero{background:linear-gradient(115deg,#102b46 0%,#17516d 68%,#168b8b 100%)}
+.tile.blue{background:linear-gradient(135deg,#2479bd,#18558d)}.tile.green{background:linear-gradient(135deg,#27a987,#16765f)}.tile.teal{background:linear-gradient(135deg,#24b8b0,#167e86)}
+.notice{border-right-color:#35c6bd;background:#e5f7f5;color:#22545a}
+/* Keep the original sidebar/navigation controls, but place them as a compact horizontal strip below the brand on phones. */
+@media(max-width:720px){
+ .sidebar{position:sticky;top:0;height:auto;min-height:0;padding:7px 9px;background:linear-gradient(90deg,#102b46,#174b68);z-index:25;overflow:hidden;white-space:normal}
+ .profile,.side-note{display:none!important}
+ .global-search-wrap{display:block;width:100%;margin:0 0 6px;padding:0 2px}
+ #nav{display:flex;flex-flow:row nowrap;align-items:center;gap:6px;width:100%;overflow-x:auto;overflow-y:hidden;padding:2px 1px 5px;scrollbar-width:thin;scroll-snap-type:x proximity}
+ #nav .nav-item{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:auto;min-height:38px;margin:0;padding:7px 11px;border:1px solid rgba(255,255,255,.16);border-radius:11px;background:rgba(255,255,255,.09);color:#eaf7f8;font-size:12px;scroll-snap-align:start}
+ #nav .nav-item span{display:inline;font-size:12px;white-space:nowrap}
+ #nav .nav-item .ui-element-art{width:19px;height:19px;margin:0 0 0 3px}
+ #nav .nav-item.active,#nav .nav-item:hover{background:#35c6bd;color:#102b46;border-color:#35c6bd}
+ main{padding-top:14px}
+}

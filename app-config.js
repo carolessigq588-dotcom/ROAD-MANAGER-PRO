@@ -1,7 +1,7 @@
 // Public runtime configuration. Set values through Netlify environment variables before production build.
 window.REP_CONFIG = {
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://djwgidgevuzmcmvhbzxt.supabase.co',
+  supabaseKey: 'sb_publishable_wAsPPDheUwdciu-VrFOoGA_f-dm-YK1',
   supportEmail: 'diefmostafa145@gmail.com',
-  requireAccount: true
+  requireAccount: false
 };

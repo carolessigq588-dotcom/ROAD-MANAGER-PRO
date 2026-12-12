@@ -1,7 +1,7 @@
 import { mkdir, copyFile, readFile, writeFile, readdir, rm, cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 
-const required = ['index.html','style.css','enhancements.css','enhancements.js','v42-improvements.css','v42-improvements.js','v43-shapes.css','v43-shapes.js','app.js','extras.js','modules.js','azkar.js','i18n.js','road-design.js','manifest.webmanifest','icon.svg','sw.js','admob.bundle.js','supabase-loader.js','supabase-rest-fallback.js','intelligence-center.js','field-suite.js','productivity.js','productivity.css','commercial-pro.js','commercial-pro.css','project-controls-pro.js','project-controls-pro.css','command-center.js','command-center.css','governance-pro.js','governance-pro.css','engineering-inspector.js','engineering-inspector.css','field-engineering-pro.js','field-engineering-pro.css','lab-quality-v58.js','lab-quality-v58.css','road-platform-v69.js','road-platform-v69.css','road-platform-v70.js','road-platform-v70.css','road-platform-v71.js','road-platform-v71.css','road-platform-v72.js','road-platform-v72.css','road-platform-v73.js','road-platform-v73.css','notifications-v59.js','notifications-v59.css','admin-campaigns-v63.js','admin-campaigns-v63.css','notifications-native.bundle.js','usability-ar.js','usability-ar.css','ux-speed.js','ux-speed.css','v77-ux.js','v77-ux.css',
+const required = ['index.html','style.css','enhancements.css','enhancements.js','v42-improvements.css','v42-improvements.js','v43-shapes.css','v43-shapes.js','app.js','extras.js','modules.js','azkar.js','i18n.js','road-design.js','manifest.webmanifest','icon.svg','sw.js','admob.bundle.js','supabase-loader.js','supabase-rest-fallback.js','intelligence-center.js','field-suite.js','productivity.js','productivity.css','commercial-pro.js','commercial-pro.css','project-controls-pro.js','project-controls-pro.css','command-center.js','command-center.css','governance-pro.js','governance-pro.css','engineering-inspector.js','engineering-inspector.css','field-engineering-pro.js','field-engineering-pro.css','lab-quality-v58.js','lab-quality-v58.css','road-platform-v69.js','road-platform-v69.css','road-platform-v70.js','road-platform-v70.css','road-platform-v71.js','road-platform-v71.css','road-platform-v72.js','road-platform-v72.css','road-platform-v73.js','road-platform-v73.css','notifications-v59.js','notifications-v59.css','admin-campaigns-v63.js','admin-campaigns-v63.css','notifications-native.bundle.js','usability-ar.js','usability-ar.css','ux-speed.js','ux-speed.css','v77-ux.js','v77-ux.css','v79-refresh.css',
   'icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','app-ads.txt','supabase.bundle.js'];
 const optional = [];
 
@@ -23,7 +23,7 @@ if (!hasSupabase) {
 if (!cfg.supportEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cfg.supportEmail)) problems.push('supportEmail in app-config.json is missing or invalid');
 if (supabaseUrl && (!/^https:\/\/[a-z0-9-]{8,}\.supabase\.co$/i.test(supabaseUrl) || /YOUR_|PROJECT_REF|REPLACE/i.test(supabaseUrl))) problems.push('SUPABASE_URL must be a real Supabase project URL (https://<project-ref>.supabase.co)');
 if (supabaseKey && (!/^(sb_publishable_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9._-]{30,})$/.test(supabaseKey) || /REPLACE|YOUR_/i.test(supabaseKey))) problems.push('SUPABASE_PUBLISHABLE_KEY (or legacy anon key) is a placeholder or invalid');
-if (strict && hasSupabase && !requestedAccountGate) problems.push('Cloud-enabled production output must require an authenticated account');
+// Account sign-in is optional by product design; local use must never be blocked.
 for (const p of problems) console.warn('WARNING: ' + p);
 if (strict && problems.length) throw new Error('Release build blocked: ' + problems.join('; '));
 
@@ -31,7 +31,7 @@ const emittedConfig = 'window.REP_CONFIG=' + JSON.stringify({
   supabaseUrl: hasSupabase ? supabaseUrl : '',
   supabaseKey: hasSupabase ? supabaseKey : '',
   supportEmail: cfg.supportEmail || '',
-  requireAccount: hasSupabase && requestedAccountGate
+  requireAccount: false
 }) + ';\n';
 if (/service_role|sb_secret_|sk-[A-Za-z0-9_-]{15,}/i.test(emittedConfig)) throw new Error('A server-side secret was detected in the public runtime config.');
 

@@ -22,9 +22,17 @@ if (!hasSupabase) {
 }
 if (!cfg.supportEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cfg.supportEmail)) problems.push('supportEmail in app-config.json is missing or invalid');
 if (supabaseUrl && (!/^https:\/\/[a-z0-9-]{8,}\.supabase\.co$/i.test(supabaseUrl) || /YOUR_|PROJECT_REF|REPLACE/i.test(supabaseUrl))) problems.push('SUPABASE_URL must be a real Supabase project URL (https://<project-ref>.supabase.co)');
-if (supabaseKey && (!/^(sb_publishable_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9._-]{30,})$/.test(supabaseKey) || /REPLACE|YOUR_/i.test(supabaseKey))) problems.push('SUPABASE_PUBLISHABLE_KEY (or legacy anon key) is a placeholder or invalid');
+function isPublicKey(key) {
+  if (/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) return true;
+  if (!/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)) return false;
+  try { return JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')).role === 'anon'; }
+  catch { return false; }
+}
+if (supabaseKey && (!isPublicKey(supabaseKey) || /REPLACE|YOUR_/i.test(supabaseKey))) problems.push('SUPABASE_PUBLISHABLE_KEY (or legacy anon key) is a placeholder or invalid');
+if (Boolean(supabaseUrl) !== Boolean(supabaseKey)) problems.push('Configure both Supabase settings or leave both unset for local-only mode.');
 if (strict && hasSupabase && !requestedAccountGate) problems.push('Cloud-enabled production output must require an authenticated account');
 for (const p of problems) console.warn('WARNING: ' + p);
+if (supabaseKey && !isPublicKey(supabaseKey)) throw new Error('Only a Supabase publishable key or legacy anon key may be included in browser output.');
 if (strict && problems.length) throw new Error('Release build blocked: ' + problems.join('; '));
 
 const emittedConfig = 'window.REP_CONFIG=' + JSON.stringify({
@@ -66,7 +74,7 @@ await writeFile('www/app-config.js', emittedConfig);
 const packageMeta = JSON.parse(await readFile('package.json', 'utf8'));
 const swSource = await readFile('sw.js', 'utf8');
 const cacheVersion = `road-calculator-pro-v${packageMeta.version.replaceAll('.', '-')}`;
-const swVersioned = swSource.replace(/const CACHE='[^']+';/, `const CACHE='${cacheVersion}';`);
+const swVersioned = swSource.replace(/const CACHE='road-calculator-pro-v\d+-\d+-\d+/, `const CACHE='${cacheVersion}`);
 await writeFile('www/sw.js', swVersioned);
 
 // Privacy policy with the real support email injected.

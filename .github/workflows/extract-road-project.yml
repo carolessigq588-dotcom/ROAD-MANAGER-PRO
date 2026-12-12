@@ -20,16 +20,23 @@ jobs:
           ref: main
           persist-credentials: true
 
-      - name: Extract project ZIP
+      - name: Find and extract project ZIP
         run: |
           set -e
 
-          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+          echo "Searching for ZIP files..."
+
+          ZIP_FILE=$(find . -type f -iname "*.zip" \
+            -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ZIP file not found"
+            echo "ERROR: ZIP file not found"
+            echo "Repository files:"
+            find . -maxdepth 4 -type f | head -100
             exit 1
           fi
+
+          echo "Found ZIP: $ZIP_FILE"
 
           mkdir -p /tmp/road-project
 
@@ -45,6 +52,7 @@ jobs:
           with zipfile.ZipFile(archive) as z:
               for item in z.infolist():
                   target = (destination / item.filename).resolve()
+
                   if not target.is_relative_to(destination):
                       raise SystemExit("Unsafe ZIP path detected")
 
@@ -52,12 +60,24 @@ jobs:
 
           candidates = list(destination.rglob("package.json"))
 
-          if len(candidates) != 1:
+          valid = [
+              p for p in candidates
+              if (p.parent / "index.html").is_file()
+          ]
+
+          if len(valid) == 1:
+              source = valid[0].parent
+          elif len(candidates) == 1:
+              source = candidates[0].parent
+          else:
               raise SystemExit(
-                  f"Expected one package.json, found {len(candidates)}"
+                  f"Could not identify project folder. "
+                  f"Found {len(candidates)} package.json files."
               )
 
-          source = candidates[0].parent
+          if not (source / "index.html").is_file():
+              raise SystemExit("index.html not found beside package.json")
+
           print("Project folder:", source)
 
           for item in source.iterdir():
@@ -73,19 +93,19 @@ jobs:
                   shutil.copytree(item, target)
               else:
                   shutil.copy2(item, target)
+
+          print("Project extraction completed")
           PY
 
           test -s package.json
           test -s index.html
-
-          echo "Project extraction completed successfully"
 
       - name: Commit extracted files
         run: |
           set -e
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add -A -- . ':!.github/workflows/**'
 

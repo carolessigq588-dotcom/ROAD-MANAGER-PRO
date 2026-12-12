@@ -18,7 +18,7 @@ async function main() {
 
   if (nodeMajor !== 22) {
     failures.push(
-      Node.js 22 is required. Current version: ${process.version}
+      `Node.js 22 is required. Current version: ${process.version}`
     );
   }
 
@@ -61,17 +61,17 @@ async function main() {
     console.error('\nENVIRONMENT CHECK FAILED');
 
     for (const failure of failures) {
-      console.error(- ${failure});
+      console.error(`- ${failure}`);
     }
 
     process.exit(1);
   }
 
   console.log('\nENVIRONMENT CHECK PASSED');
-  console.log(Node.js: ${process.version});
-  console.log(npm: ${npm.stdout.trim()});
-  console.log(Project: ${pkg.name});
-  console.log(Version: ${pkg.version});
+  console.log(`Node.js: ${process.version}`);
+  console.log(`npm: ${npm.stdout.trim()}`);
+  console.log(`Project: ${pkg.name}`);
+  console.log(`Version: ${pkg.version}`);
 }
 
 main().catch(error => {

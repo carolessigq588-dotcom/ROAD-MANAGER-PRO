@@ -17,6 +17,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: true
 
       - name: Extract project ZIP
@@ -36,6 +37,7 @@ jobs:
           import sys
           import zipfile
           import pathlib
+          import shutil
 
           archive = sys.argv[1]
           destination = pathlib.Path("/tmp/road-project").resolve()
@@ -45,17 +47,18 @@ jobs:
                   target = (destination / item.filename).resolve()
                   if not target.is_relative_to(destination):
                       raise SystemExit("Unsafe ZIP path detected")
+
               z.extractall(destination)
 
           candidates = list(destination.rglob("package.json"))
 
           if len(candidates) != 1:
-              raise SystemExit("Could not identify project folder")
+              raise SystemExit(
+                  f"Expected one package.json, found {len(candidates)}"
+              )
 
           source = candidates[0].parent
-          print("Project:", source)
-
-          import shutil
+          print("Project folder:", source)
 
           for item in source.iterdir():
               target = pathlib.Path.cwd() / item.name
@@ -75,12 +78,14 @@ jobs:
           test -s package.json
           test -s index.html
 
-          rm -f "$ZIP_FILE"
+          echo "Project extraction completed successfully"
 
       - name: Commit extracted files
         run: |
+          set -e
+
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+users.noreply.github.com"
 
           git add -A -- . ':!.github/workflows/**'
 
@@ -90,4 +95,8 @@ jobs:
           fi
 
           git commit -m "Extract ROAD CALCULATOR PRO project"
-          git push
+
+          git fetch origin main
+          git rebase origin/main
+
+          git push origin HEAD:main

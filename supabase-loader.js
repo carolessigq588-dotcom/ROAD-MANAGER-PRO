@@ -1,34 +1,39 @@
-/* Prefer the official local bundle, then official CDNs, then the built-in REST/Auth transport. */
 (function () {
-  if (window.supabase && typeof window.supabase.createClient === 'function') {
-    window.REP_SUPABASE_READY = Promise.resolve(window.supabase);
-    return;
-  }
   const sources = [
     './supabase.bundle.js',
     'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js',
-    'https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'
+    'https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js',
+    './supabase-rest-fallback.js'
   ];
-  window.REP_SUPABASE_READY = new Promise((resolve) => {
-    let index = 0;
-    const useFallback = () => {
-      if (window.supabase?.createClient) return resolve(window.supabase);
+  let loading;
+
+  function loadScript(source) {
+    return new Promise(resolve => {
       const script = document.createElement('script');
-      script.src = './supabase-rest-fallback.js';
-      script.onload = () => resolve(window.supabase || null);
-      script.onerror = () => resolve(null);
-      document.head.appendChild(script);
-    };
-    const next = () => {
-      if (window.supabase?.createClient) return resolve(window.supabase);
-      if (index >= sources.length) return useFallback();
-      const script = document.createElement('script');
-      script.src = sources[index++];
+      const timer = setTimeout(finish, 3000);
+      function finish() {
+        clearTimeout(timer);
+        script.onload = script.onerror = null;
+        script.remove();
+        resolve();
+      }
+      script.async = true;
+      script.src = source;
       script.crossOrigin = 'anonymous';
-      script.onload = () => window.supabase?.createClient ? resolve(window.supabase) : next();
-      script.onerror = next;
+      script.onload = script.onerror = finish;
       document.head.appendChild(script);
-    };
-    next();
-  });
+    });
+  }
+
+  window.loadRoadSupabase = function () {
+    if (typeof window.supabase?.createClient === 'function') return Promise.resolve(window.supabase);
+    loading ??= (async () => {
+      for (const source of sources) {
+        await loadScript(source);
+        if (typeof window.supabase?.createClient === 'function') return window.supabase;
+      }
+      throw new Error('The Supabase library could not be loaded.');
+    })().finally(() => { loading = null; });
+    return loading;
+  };
 })();

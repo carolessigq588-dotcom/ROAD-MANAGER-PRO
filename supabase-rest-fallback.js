@@ -19,7 +19,8 @@
     const listeners = new Set();
     let session = null;
     let refreshTimer = null;
-    let refreshInFlight = false;
+    let refreshInFlight = null;
+    let autoRefresh = options.auth?.autoRefreshToken;
 
     const now = () => Math.floor(Date.now() / 1000);
     const readSession = () => {
@@ -51,12 +52,17 @@
     async function request(path, init = {}, token) {
       let response;
       try {
-        response = await global.fetch(base + path, {
+        const fetchRequest = options.global?.fetch || global.fetch.bind(global);
+        response = await fetchRequest(base + path, {
           ...init,
           headers: headersFor(token, init.headers || {}),
           cache: 'no-store'
         });
       } catch (cause) {
+        if (/timed?\s*out|timeout/i.test(cause?.message || cause?.name || '')) {
+          cause.networkError = true;
+          throw cause;
+        }
         const error = new Error('تعذر الوصول إلى Supabase. تحقق من الإنترنت أو إعدادات DNS ثم حاول مجدداً.');
         error.cause = cause;
         error.networkError = true;
@@ -77,30 +83,37 @@
 
     function scheduleRefresh() {
       global.clearTimeout(refreshTimer);
-      if (!options.auth?.autoRefreshToken || !session?.refresh_token) return;
+      if (!autoRefresh || !session?.refresh_token) return;
       const expiresAt = Number(session.expires_at || (now() + Number(session.expires_in || 3600)));
       const waitMs = Math.max(15000, (expiresAt - now() - 60) * 1000);
-      refreshTimer = global.setTimeout(refreshSession, waitMs);
+      refreshTimer = global.setTimeout(() => refreshSession().catch(() => {}), waitMs);
     }
 
-    async function refreshSession() {
-      if (refreshInFlight || !session?.refresh_token) return;
-      refreshInFlight = true;
+    async function performRefresh(refreshToken) {
       try {
         const refreshed = await request('/auth/v1/token?grant_type=refresh_token', {
-          method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token })
+          method: 'POST', body: JSON.stringify({ refresh_token: refreshToken })
         }, key);
+        if (session?.refresh_token !== refreshToken) return;
         saveSession({ ...refreshed, user: refreshed.user || session?.user });
         emit('TOKEN_REFRESHED');
       } catch (error) {
-        // Keep a valid-looking local session during temporary network outages.
-        if (error.networkError || error.status >= 500) {
-          refreshTimer = global.setTimeout(refreshSession, 60000);
-        } else {
+        if (session?.refresh_token !== refreshToken) return;
+        if (error.status === 400 || error.status === 401 || error.status === 403) {
           saveSession(null);
           emit('SIGNED_OUT');
+          return;
         }
-      } finally { refreshInFlight = false; }
+        global.clearTimeout(refreshTimer);
+        if (autoRefresh) refreshTimer = global.setTimeout(() => refreshSession().catch(() => {}), 60000);
+        throw error;
+      }
+    }
+
+    async function refreshSession() {
+      if (!session?.refresh_token) return;
+      refreshInFlight ??= performRefresh(session.refresh_token).finally(() => { refreshInFlight = null; });
+      return refreshInFlight;
     }
 
     session = readSession();
@@ -109,8 +122,15 @@
     const auth = {
       async getSession() {
         session = session || readSession();
-        return { data: { session }, error: null };
+        try {
+          if (session?.expires_at && session.expires_at <= now()) {
+            if (session.refresh_token) await refreshSession();
+            else saveSession(null);
+          }
+          return { data: { session }, error: null };
+        } catch (error) { return { data: { session: null }, error }; }
       },
+      stopAutoRefresh() { autoRefresh = false; global.clearTimeout(refreshTimer); },
       onAuthStateChange(callback) {
         listeners.add(callback);
         Promise.resolve().then(() => { if (listeners.has(callback)) callback('INITIAL_SESSION', session); });
@@ -170,6 +190,8 @@
       const builder = {
         select(columns = '*') { params.set('select', columns); if (method === 'GET') prefer = 'return=representation'; return builder; },
         eq(column, value) { params.append(column, `eq.${String(value)}`); return builder; },
+        order(column, { ascending = true } = {}) { params.set('order', [column, ascending ? 'asc' : 'desc'].join('.')); return builder; },
+        limit(count) { params.set('limit', count); return builder; },
         upsert(row, config = {}) {
           method = 'POST'; body = row;
           if (config.onConflict) params.set('on_conflict', config.onConflict);
@@ -189,7 +211,7 @@
           });
           return { data: result, error: null };
         } catch (error) {
-          if (single && error.status === 406) return { data: null, error: null };
+          if (single && error.status === 406 && /\b0 rows?\b/i.test(error.details || '')) return { data: null, error: null };
           return { data: null, error };
         }
       }

@@ -451,9 +451,8 @@ function bindTools() {
 
 /* ───────────── Accounts ───────────── */
 const cfg = () => window.REP_CONFIG || {};
-const cloudReady = () => typeof cloudClient !== 'undefined' && !!cloudClient;
 const SEEN_KEY = 'rep_auth_prompt_seen';
-let authTab = 'signin', authUser = null, authBusy = false, authHookedFor = null;
+let authUser = null, authBusy = false, authAutomatic = false, authPrompted = false;
 
 function authMessage(ar, en, isError = false) {
   const m = el('authMsg'); if (!m) return; m.textContent = bi(ar, en); m.classList.toggle('error', isError); m.hidden = false;
@@ -464,6 +463,7 @@ function mapAuthError(err) {
   if (/not confirmed/i.test(m)) return ['لم يتم تأكيد البريد بعد. افتح رسالة التأكيد ثم سجّل الدخول.', 'Email not confirmed yet. Open the confirmation email, then sign in.'];
   if (/already registered/i.test(m)) return ['هذا البريد مسجل بالفعل. سجّل الدخول.', 'This email is already registered. Please sign in.'];
   if (/rate limit|too many/i.test(m)) return ['محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.', 'Too many attempts. Please wait and retry.'];
+  if (/timed?\s*out|timeout/i.test(m)) return ['انتهت مهلة الاتصال. أعد المحاولة.', 'The cloud request timed out. Try again.'];
   if (/password/i.test(m) && /(short|least|weak|characters)/i.test(m)) return ['كلمة المرور ضعيفة أو قصيرة (8 أحرف على الأقل).', 'Password is too weak or short (min 8 characters).'];
   if (/failed to fetch|network/i.test(m)) return ['تعذر الاتصال بالإنترنت.', 'Network error. Check your connection.'];
   return ['حدث خطأ: ' + m, 'Error: ' + m];
@@ -477,19 +477,21 @@ function updateAccountButton() {
   b.textContent = authUser ? '👤 ' + String(name).slice(0, 14) : '👤 ' + bi('حساب', 'Account');
   b.classList.toggle('signed-in', !!authUser);
 }
-async function refreshUser() {
-  if (!cloudReady()) { authUser = null; updateAccountButton(); return; }
-  try { const { data: d } = await cloudClient.auth.getSession(); authUser = d?.session?.user || null; } catch { authUser = null; }
+function updateAuth() {
+  const previousUser = authUser;
+  authUser = cloudState.user;
   updateAccountButton();
-}
-function hookAuth() {
-  if (!cloudReady() || authHookedFor === cloudClient) return;
-  authHookedFor = cloudClient;
-  cloudClient.auth.onAuthStateChange((_e, session) => {
-    authUser = session?.user || null; updateAccountButton();
-    if (!el('authModal')?.hidden) renderAuth();
-  });
-  refreshUser().then(() => { if (!el('authModal')?.hidden) renderAuth(); });
+  const modal = el('authModal');
+  if (authUser && authAutomatic && !modal.hidden) { closeAuth(); return; }
+  if (!modal.hidden) {
+    if (!authBusy || previousUser?.id !== authUser?.id) renderAuth();
+    return;
+  }
+  const configured = cfg().supabaseUrl && cfg().supabaseKey;
+  if (!authUser && configured && (cfg().requireAccount || (cloudState.phase === 'ready' && !authPrompted && !localStorage.getItem(SEEN_KEY)))) {
+    authPrompted = true;
+    openAuth(true);
+  }
 }
 
 function buildAuthModal() {
@@ -501,9 +503,9 @@ function buildAuthModal() {
   el('authClose').onclick = closeAuth;
   m.addEventListener('click', e => { if (e.target === m) closeAuth(); });
 }
-function openAuth(tab) {
+function openAuth(automatic = false) {
   buildAuthModal();
-  if (tab) authTab = tab;
+  authAutomatic = automatic;
   el('authModal').hidden = false; renderAuth();
 }
 function closeAuth() {
@@ -512,8 +514,25 @@ function closeAuth() {
 }
 function renderAuth() {
   const body = el('authBody'); if (!body) return;
+  body.setAttribute('aria-busy', String(cloudState.phase === 'loading'));
   const msg = `<p id="authMsg" class="notice" hidden aria-live="polite"></p>`;
-  if (!cloudReady()) {
+  if (cloudState.phase === 'loading') {
+    body.innerHTML = `<h2>${bi('جارٍ التحقق من الحساب', 'Checking your account')}</h2><p role="status" class="notice">${bi('جارٍ التحقق من الجلسة السحابية…', 'Checking your cloud session…')}</p>${msg}`;
+    return;
+  }
+  if (cloudState.phase === 'failed') {
+    const messages = {
+      config: bi('إعدادات Supabase غير صحيحة. راجع إعدادات الاتصال.', 'Supabase settings are invalid. Check the cloud configuration.'),
+      offline: bi('لا يوجد اتصال بالإنترنت. أعد الاتصال ثم أعد المحاولة.', 'You are offline. Reconnect, then try again.'),
+      timeout: bi('انتهت مهلة الاتصال بخدمة الحسابات. أعد المحاولة.', 'The cloud account check timed out. Try again.'),
+      connection: bi('تعذر الاتصال بخدمة الحسابات. تحقق من الإنترنت وإعدادات Supabase.', 'Could not connect to cloud accounts. Check your connection and Supabase settings.')
+    };
+    body.innerHTML = `<h2>${bi('تعذر التحقق من الحساب', 'Could not check your account')}</h2><p role="alert" class="notice error">${messages[cloudState.issue]}</p><button class="primary full" id="authRetry">${bi('إعادة المحاولة', 'Retry')}</button>${msg}`;
+    el('authRetry').onclick = () => initCloud();
+    if (cfg().requireAccount) el('authRetry').focus();
+    return;
+  }
+  if (cloudState.phase !== 'ready') {
     body.innerHTML = `<h2>${bi('مرحباً بك في ROAD CALCULATOR PRO', 'Welcome to ROAD CALCULATOR PRO')}</h2><p class="notice">${bi('خدمة الحسابات السحابية غير متصلة حالياً. يمكنك استخدام الحفظ المحلي، أو مراجعة إعدادات Supabase لتفعيل الدخول بالبريد.', 'Cloud accounts are not connected. Local saving remains available; configure Supabase to enable email sign-in.')}</p><button class="primary full" id="authSetup">${bi('فتح إعدادات الاتصال السحابي', 'Open cloud settings')}</button>`;
     el('authSetup').onclick = () => { el('authModal').hidden = true; if (typeof go === 'function') go('settings'); };
     return;
@@ -529,12 +548,12 @@ function renderAuth() {
     el('auSaveName').onclick = () => run(async () => {
       const full_name = el('auName').value.trim();
       if (full_name.length > 60) throw new Error('الاسم يجب ألا يزيد عن 60 حرفاً.');
-      const { error } = await cloudClient.auth.updateUser({ data: { full_name } }); if (error) throw error;
-      await refreshUser(); authMessage('تم حفظ الاسم.', 'Name saved.');
+      const { error } = await cloudDeadline(() => cloudClient.auth.updateUser({ data: { full_name } })); if (error) throw error;
+      authMessage('تم حفظ الاسم.', 'Name saved.');
     });
     el('auPush').onclick = () => run(async () => { await el('cloudPush').onclick(); authMessage(el('cloudMessage').textContent, el('cloudMessage').textContent); });
     el('auPull').onclick = () => run(async () => { await el('cloudPull').onclick(); authMessage(el('cloudMessage').textContent, el('cloudMessage').textContent); });
-    el('auOut').onclick = () => run(async () => { const { error } = await cloudClient.auth.signOut(); if (error) throw error; authUser = null; updateAccountButton(); renderAuth(); });
+    el('auOut').onclick = () => run(async () => { const { error } = await cloudDeadline(() => cloudClient.auth.signOut()); if (error) throw error; });
     el('auDel').onclick = () => run(async () => {
       if (!confirm(bi('سيتم حذف حسابك وبياناتك السحابية نهائياً ولا يمكن التراجع. هل أنت متأكد؟', 'Your account and cloud data will be permanently deleted. Continue?'))) return;
       const { error } = await cloudClient.functions.invoke('delete-account', { body: {} }); if (error) throw error;
@@ -557,7 +576,7 @@ function renderAuth() {
   const email = () => (el('auEmail')?.value || '').trim().toLowerCase();
   el('auSend').onclick = () => run(async () => {
     if (!validEmail(email())) { authMessage('اكتب بريداً إلكترونياً صحيحاً.', 'Enter a valid email address.', true); return; }
-    const { error } = await cloudClient.auth.signInWithOtp({ email: email(), options: { shouldCreateUser: true, emailRedirectTo: undefined } });
+    const { error } = await cloudDeadline(() => cloudClient.auth.signInWithOtp({ email: email(), options: { shouldCreateUser: true, emailRedirectTo: undefined } }));
     if (error) throw error;
     authMessage('تم طلب إرسال رمز التحقق. افحص صندوق الوارد والرسائل غير المرغوب فيها.', 'Verification code requested. Check your inbox and spam folder.');
     el('auCode')?.focus();
@@ -565,9 +584,9 @@ function renderAuth() {
   el('auVerify').onclick = () => run(async () => {
     const token = (el('auCode')?.value || '').trim();
     if (!validEmail(email()) || !/^\d{6}$/.test(token)) { authMessage('أدخل البريد الصحيح والرمز المكوّن من 6 أرقام بالضبط.', 'Enter a valid email and exactly six digits.', true); return; }
-    const { error } = await cloudClient.auth.verifyOtp({ email: email(), token, type: 'email' });
+    const { error } = await cloudDeadline(() => cloudClient.auth.verifyOtp({ email: email(), token, type: 'email' }));
     if (error) throw error;
-    await refreshUser(); localStorage.setItem(SEEN_KEY, '1'); toast(bi('تم تسجيل الدخول بنجاح', 'Signed in successfully')); renderAuth();
+    localStorage.setItem(SEEN_KEY, '1'); toast(bi('تم تسجيل الدخول بنجاح', 'Signed in successfully'));
   });
 }
 
@@ -586,15 +605,8 @@ function boot() {
   // Re-render saved lists after the app replaces its data (import / cloud restore).
   const origInit = window.init;
   if (typeof origInit === 'function') window.init = function () { const r = origInit.apply(this, arguments); renderInterlock(); return r; };
-  const origCloud = window.initCloud;
-  if (typeof origCloud === 'function') window.initCloud = async function () { const r = await origCloud.apply(this, arguments); hookAuth(); return r; };
-  hookAuth();
-  // The first initCloud() call occurs before this file is loaded; attach after the SDK loader resolves.
-  if (window.REP_SUPABASE_READY?.then) window.REP_SUPABASE_READY.then(() => setTimeout(hookAuth, 0)).catch(() => {});
-  window.addEventListener('online', () => setTimeout(hookAuth, 400));
-  if (cfg().requireAccount) setTimeout(async () => { await refreshUser(); if (!authUser) openAuth('signin'); }, 700);
-  const needPrompt = cfg().supabaseUrl && cfg().supabaseKey && (cfg().requireAccount || !localStorage.getItem(SEEN_KEY));
-  if (needPrompt) setTimeout(async () => { await refreshUser(); if (!authUser && cloudReady()) openAuth('signup'); }, 900);
+  window.addEventListener('roadpro-cloud-state', updateAuth);
+  updateAuth();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

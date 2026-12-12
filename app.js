@@ -490,42 +490,128 @@ let cloudSyncTimer=null;
 let cloudSyncInFlight=false;
 let cloudSyncQueued=false;
 let cloudSyncPaused=false;
+let cloudState={phase:'idle',user:null,issue:null};
+let cloudConnection=null;
+let cloudStartup=null;
+
+async function cloudDeadline(operation,ms=16000){
+  let timer;
+  try{
+    return await Promise.race([
+      Promise.resolve().then(operation),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Cloud request timed out.')),ms)})
+    ]);
+  }finally{clearTimeout(timer)}
+}
+
+function cloudFetch(input,options={}){
+  const duration=/\/(?:storage|functions)\/v1\//.test(new URL(input.url||input).pathname)?60000:12000;
+  const controller=new AbortController();
+  const signal=options.signal||input.signal;
+  const timeout=new Error('Cloud request timed out.');
+  const timer=setTimeout(()=>controller.abort(timeout),duration);
+  const abort=()=>controller.abort(signal.reason);
+  if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
+  controller.signal.addEventListener('abort',()=>signal?.removeEventListener('abort',abort),{once:true});
+  const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort)};
+  return fetch(input,{...options,signal:controller.signal}).then(response=>{
+    if(!response.body)cleanup();
+    return response;
+  }).catch(error=>{cleanup();throw controller.signal.reason||error});
+}
+
+function isPublicCloudKey(key){
+  if(/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key))return true;
+  try{return /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)&&JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role==='anon'}catch{return false}
+}
+
+async function getCloudSession(client=cloudClient){
+  if(!client)return null;
+  const {data,error}=await cloudDeadline(()=>client.auth.getSession());
+  if(error)throw error;
+  return data?.session||null;
+}
 function cloudConfig(){const b=window.REP_CONFIG||{};if(b.supabaseUrl&&b.supabaseKey)return{url:b.supabaseUrl,key:b.supabaseKey,builtin:true};try{return JSON.parse(localStorage.getItem(cloudConfigKey)||'{}')}catch(e){return {}}}
 function cloudPayload(){let fieldSuite={},productivity=[],commercialPro={},projectControls={},intelligence={},governance={},engineeringInspector={},fieldEngineering={},labQuality={},roadLayers={},roadInspections={},roadCommercial={};try{labQuality=JSON.parse(localStorage.getItem('roadProLabQualityV58')||'{"samples":[],"sieve":[],"moisture":[]}')||{}}catch(_){}try{roadLayers=JSON.parse(localStorage.getItem('road_pro_v71_layers')||'{"layers":[]}')||{}}catch(_){}try{roadInspections=JSON.parse(localStorage.getItem('road_pro_v72_inspections')||'{"items":[]}')||{}}catch(_){}try{roadCommercial=JSON.parse(localStorage.getItem('road_pro_v73_commercial')||'{"items":[],"entries":[],"certificates":[]}')||{}}catch(_){}try{governance=JSON.parse(localStorage.getItem('roadProGovernanceV52')||'{}')||{}}catch(_){}try{engineeringInspector=JSON.parse(localStorage.getItem('roadProEngineeringV53')||'{}')||{}}catch(_){}try{fieldEngineering=JSON.parse(localStorage.getItem('roadProFieldEngineeringV57')||'{"layers":[],"paving":[],"earth":[],"survey":[]}')||{}}catch(_){}try{projectControls=JSON.parse(localStorage.getItem('roadProProjectControlsV50')||'{}')||{}}catch(_){}try{fieldSuite=JSON.parse(localStorage.getItem('roadProFieldSuiteV48')||'{}')||{}}catch(_){}try{productivity=JSON.parse(localStorage.getItem('roadProProductivityV483')||'[]')||[]}catch(_){}try{commercialPro=JSON.parse(localStorage.getItem('roadProCommercialV49')||'{}')||{}}catch(_){}try{intelligence=JSON.parse(localStorage.getItem('roadProIntelligenceV47')||'{}')||{}}catch(_){}return {...data,projectControls,intelligence,governance,roadLayers,roadInspections,roadCommercial,__roadProSync:{schema:7,clientId:(localStorage.getItem('road_pro_client_id')||(()=>{const id=crypto.randomUUID();localStorage.setItem('road_pro_client_id',id);return id})())},fieldSuite,productivity,commercialPro,engineeringInspector,fieldEngineering,labQuality};}
 function applyCloudPayload(payload){const clean={...(payload||{})};const fieldSuite=clean.fieldSuite,productivity=clean.productivity,commercialPro=clean.commercialPro,projectControls=clean.projectControls,intelligence=clean.intelligence,governance=clean.governance,engineeringInspector=clean.engineeringInspector,fieldEngineering=clean.fieldEngineering,labQuality=clean.labQuality,roadLayers=clean.roadLayers,roadInspections=clean.roadInspections,roadCommercial=clean.roadCommercial;delete clean.labQuality;delete clean.roadLayers;delete clean.roadInspections;delete clean.roadCommercial;delete clean.governance;delete clean.engineeringInspector;delete clean.fieldEngineering;delete clean.fieldSuite;delete clean.productivity;delete clean.commercialPro;delete clean.projectControls;delete clean.intelligence;delete clean.__roadProSync;data={...defaultData,...clean};if(fieldSuite&&typeof fieldSuite==='object')localStorage.setItem('roadProFieldSuiteV48',JSON.stringify(fieldSuite));if(Array.isArray(productivity))localStorage.setItem('roadProProductivityV483',JSON.stringify(productivity));if(commercialPro&&typeof commercialPro==='object')localStorage.setItem('roadProCommercialV49',JSON.stringify(commercialPro));if(projectControls&&typeof projectControls==='object')localStorage.setItem('roadProProjectControlsV50',JSON.stringify(projectControls));if(intelligence&&typeof intelligence==='object')localStorage.setItem('roadProIntelligenceV47',JSON.stringify(intelligence));if(governance&&typeof governance==='object')localStorage.setItem('roadProGovernanceV52',JSON.stringify(governance));if(engineeringInspector&&typeof engineeringInspector==='object')localStorage.setItem('roadProEngineeringV53',JSON.stringify(engineeringInspector));if(fieldEngineering&&typeof fieldEngineering==='object')localStorage.setItem('roadProFieldEngineeringV57',JSON.stringify(fieldEngineering));if(labQuality&&typeof labQuality==='object')localStorage.setItem('roadProLabQualityV58',JSON.stringify(labQuality));if(roadLayers&&typeof roadLayers==='object')localStorage.setItem('road_pro_v71_layers',JSON.stringify(roadLayers));if(roadInspections&&typeof roadInspections==='object')localStorage.setItem('road_pro_v72_inspections',JSON.stringify(roadInspections));if(roadCommercial&&typeof roadCommercial==='object')localStorage.setItem('road_pro_v73_commercial',JSON.stringify(roadCommercial));saveData();window.REP_REFRESH_PRODUCTIVITY?.();window.REP_REFRESH_COMMERCIAL_PRO?.();window.ROAD_PRO_REFRESH_CONTROLS?.();window.ROAD_PRO_REFRESH_COMMAND_CENTER?.();window.ROAD_PRO_REFRESH_GOVERNANCE?.();window.ROAD_PRO_REFRESH_ENGINEERING_INSPECTOR?.();window.ROAD_PRO_REFRESH_FIELD_ENGINEERING?.();window.ROAD_PRO_REFRESH_LAB_V58?.();window.dispatchEvent(new Event('roadpro-cloud-restored'));init();}
 function downloadLocalSafetyBackup(){const snapshot={format:'ROAD-CALCULATOR-PRO-LOCAL-SAFETY-BACKUP',createdAt:new Date().toISOString(),data:cloudPayload()};const blob=new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`road-pro-before-cloud-restore-${Date.now()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 function setCloudMessage(message,isError=false){const el=$('cloudMessage');if(el){el.textContent=message;el.classList.toggle('error',isError)}}
 function setCloudStatus(message,ready=false){const el=$('cloudStatus');if(el){el.textContent=message;el.classList.toggle('ready',ready)}}
-async function initCloud(){
+function setCloudState(phase,user=null,issue=null){
+  const previous=cloudState;
+  cloudState={phase,user,issue};
+  cloudUser=user;
+  window.ROAD_CLOUD_CLIENT=phase==='ready'?cloudClient:null;
+  const messages={
+    disabled:['غير مُعدّ','الاتصال السحابي غير مُعدّ. يمكنك استخدام الحفظ المحلي.'],
+    loading:['جارٍ الاتصال','جارٍ التحقق من الجلسة السحابية…'],
+    failed:['تعذر الاتصال',{
+      config:'إعدادات Supabase غير صحيحة. استخدم رابط المشروع ومفتاح Publishable أو anon.',
+      offline:'لا يوجد اتصال بالإنترنت. أعد الاتصال ثم أعد المحاولة.',
+      timeout:'انتهت مهلة الاتصال بخدمة الحسابات. أعد المحاولة.',
+      connection:'تعذر الاتصال بخدمة الحسابات. تحقق من الاتصال وإعدادات Supabase ثم أعد المحاولة.'
+    }[issue]],
+    ready:user?['متصل بحسابك السحابي','تم تسجيل الدخول. يمكنك رفع بياناتك أو استعادتها.']:['لم يتم تسجيل الدخول','أدخل بريدك الإلكتروني لإرسال رمز تحقق من 6 أرقام.']
+  };
+  setCloudStatus(messages[phase][0],!!user);
+  setCloudMessage(messages[phase][1],phase==='failed');
+  if($('cloudRetry'))$('cloudRetry').hidden=phase!=='failed';
+  window.dispatchEvent(new Event('roadpro-cloud-state'));
+  if(previous.user?.id!==user?.id||(phase==='ready'&&previous.phase!=='ready')){
+    window.dispatchEvent(new CustomEvent('roadpro-auth-changed',{detail:{signedIn:!!user}}));
+  }
+}
+function initCloud(){
   const cfg=cloudConfig();
   if($('cloudAdvanced'))$('cloudAdvanced').hidden=!!cfg.builtin;
   if($('supabaseUrl'))$('supabaseUrl').value=cfg.url||'';
   if($('supabaseKey'))$('supabaseKey').value=cfg.key||'';
-  if(!cfg.url||!cfg.key){setCloudStatus('غير مُعدّ');return}
-  try{
-    if(window.REP_SUPABASE_READY) await window.REP_SUPABASE_READY;
-    if(!window.supabase?.createClient) throw new Error('لم يتم تحميل مكتبة Supabase. اتصل بالإنترنت ثم أعد المحاولة.');
-    cloudClient=window.supabase.createClient(cfg.url,cfg.key,{auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
-    window.ROAD_CLOUD_CLIENT=cloudClient;
-    cloudClient.auth.getSession().then(({data,error})=>{
-      if(error)throw error;
-      cloudUser=data.session?.user||null;
-      window.dispatchEvent(new CustomEvent('roadpro-auth-changed',{detail:{signedIn:!!cloudUser}}));
-      setCloudStatus(cloudUser?'متصل بحسابك السحابي':'جاهز لإرسال رمز تحقق إلى بريدك',!!cloudUser);
-      setCloudMessage(cloudUser?'تم الاتصال بحسابك السحابي. يمكنك رفع البيانات أو استعادتها.':'الإعدادات محفوظة. أدخل بريدك الإلكتروني لإرسال رمز تحقق من 6 أرقام.');
-    }).catch(err=>{setCloudStatus('خطأ في الاتصال');setCloudMessage('تعذر التحقق من الجلسة: '+err.message,true)});
-    cloudClient.auth.onAuthStateChange((_event,session)=>{
-      cloudUser=session?.user||null;
-      window.dispatchEvent(new CustomEvent('roadpro-auth-changed',{detail:{signedIn:!!cloudUser}}));
-      setCloudStatus(cloudUser?'متصل بحسابك السحابي':'لم يتم تسجيل الدخول',!!cloudUser);
-      if(cloudUser)setCloudMessage('تم تسجيل الدخول. الحفظ المحلي يعمل، وأي تعديل جديد سيُرفع تلقائياً عند توفر الإنترنت. استعادة نسخة جهاز آخر تتم من زر الاستعادة.');
-    });
-  }catch(err){setCloudStatus('تعذر الاتصال');setCloudMessage('تعذر تهيئة الاتصال السحابي: '+err.message,true)}
+  const matches=attempt=>attempt&&attempt.url===cfg.url&&attempt.key===cfg.key;
+  if(matches(cloudStartup))return cloudStartup.promise;
+  if(matches(cloudConnection)&&cloudState.phase==='ready')return Promise.resolve();
+  if(!matches(cloudConnection)){
+    cloudConnection?.subscription.unsubscribe();
+    cloudClient?.auth.stopAutoRefresh?.();
+    cloudConnection=null;
+    cloudClient=null;
+  }
+  if(!cfg.url&&!cfg.key){cloudStartup=null;setCloudState('disabled');return Promise.resolve()}
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url)||!isPublicCloudKey(cfg.key)){
+    cloudStartup=null;setCloudState('failed',null,'config');return Promise.resolve();
+  }
+  const attempt={url:cfg.url,key:cfg.key};
+  cloudStartup=attempt;
+  setCloudState('loading');
+  attempt.promise=(async()=>{
+    try{
+      if(!cloudConnection){
+        const sdk=await window.loadRoadSupabase();
+        if(cloudStartup!==attempt)return;
+        const client=sdk.createClient(cfg.url,cfg.key,{global:{fetch:cloudFetch},auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}});
+        const connection={url:cfg.url,key:cfg.key};
+        const {data:{subscription}}=client.auth.onAuthStateChange((event,session)=>{
+          if(event==='INITIAL_SESSION')return;
+          setTimeout(()=>{
+            if(cloudConnection===connection&&cloudState.phase==='ready')setCloudState('ready',session?.user||null);
+          },0);
+        });
+        connection.subscription=subscription;
+        cloudConnection=connection;
+        cloudClient=client;
+      }
+      const session=await getCloudSession();
+      if(cloudStartup===attempt)setCloudState('ready',session?.user||null);
+    }catch(error){
+      if(cloudStartup===attempt)setCloudState('failed',null,!navigator.onLine?'offline':/timed?\s*out|timeout/i.test(error.message)?'timeout':'connection');
+    }finally{if(cloudStartup===attempt)cloudStartup=null}
+  })();
+  return attempt.promise;
 }
+if($('cloudRetry'))$('cloudRetry').onclick=()=>initCloud();
 $('saveCloudConfig').onclick=()=>{
   const url=$('supabaseUrl').value.trim().replace(/\/$/,''),key=$('supabaseKey').value.trim();
-  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!key){setCloudMessage('أدخل رابط Supabase صحيحاً ومفتاح Publishable أو anon.',true);return}
-  localStorage.setItem(cloudConfigKey,JSON.stringify({url,key}));cloudClient=null;window.ROAD_CLOUD_CLIENT=null;cloudUser=null;initCloud();toast('تم حفظ إعدادات الاتصال السحابي على هذا الجهاز');
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!isPublicCloudKey(key)){setCloudMessage('أدخل رابط Supabase صحيحاً ومفتاح Publishable أو anon.',true);return}
+  localStorage.setItem(cloudConfigKey,JSON.stringify({url,key}));initCloud();toast('تم حفظ إعدادات الاتصال السحابي على هذا الجهاز');
 };
 $('cloudSendOtp').onclick=async()=>{
   if(!cloudClient){setCloudMessage(cloudConfig().builtin?'الاتصال السحابي غير جاهز. تحقق من الإنترنت.':'احفظ إعدادات Supabase أولاً.',true);return}
@@ -534,7 +620,7 @@ $('cloudSendOtp').onclick=async()=>{
   try{
     $('cloudSendOtp').disabled=true;
     setCloudMessage('جارٍ إرسال رمز تحقق من 6 أرقام إلى بريدك...');
-    const {error}=await cloudClient.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
+    const {error}=await cloudDeadline(()=>cloudClient.auth.signInWithOtp({email,options:{shouldCreateUser:true}}));
     if(error)throw error;
     setCloudMessage('تم إرسال الرمز. افحص صندوق الوارد والرسائل غير المرغوب فيها، ثم أدخل الرمز خلال مدة صلاحيته.');
     $('cloudOtp').focus();
@@ -548,7 +634,7 @@ $('cloudVerifyOtp').onclick=async()=>{
   if(!/^\d{6}$/.test(token)){setCloudMessage('رمز التحقق يجب أن يتكون من 6 أرقام بالضبط.',true);return}
   try{
     $('cloudVerifyOtp').disabled=true;setCloudMessage('جارٍ تأكيد الرمز وتسجيل الدخول...');
-    const {data:res,error}=await cloudClient.auth.verifyOtp({email,token,type:'email'});
+    const {data:res,error}=await cloudDeadline(()=>cloudClient.auth.verifyOtp({email,token,type:'email'}));
     if(error)throw error;
     cloudUser=res?.user||res?.session?.user||null;
     $('cloudOtp').value='';
@@ -592,7 +678,7 @@ async function runAutomaticCloudSync(){
     if(cloudSyncQueued){cloudSyncQueued=false;window.REP_QUEUE_CLOUD_SYNC?.()}
   }
 }
-async function requireCloudUser(){if(!cloudClient)throw new Error('احفظ إعدادات Supabase أولاً.');const {data:sessionData,error:sessionError}=await cloudClient.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user)throw new Error('سجّل الدخول برمز التحقق إلى بريدك أولاً.');cloudUser=user;return user}
+async function requireCloudUser(){if(!cloudClient)throw new Error('احفظ إعدادات Supabase أولاً.');const user=(await getCloudSession())?.user;if(!user)throw new Error('سجّل الدخول برمز التحقق إلى بريدك أولاً.');return user}
 $('cloudPush').onclick=async()=>{
   try{if(!navigator.onLine)throw new Error('لا يوجد اتصال بالإنترنت حالياً.');const user=await requireCloudUser();const {data:remote,error:readError}=await cloudClient.from('road_user_data').select('updated_at').eq('user_id',user.id).maybeSingle();if(readError)throw readError;if(remote?.updated_at&&!confirm('توجد نسخة سحابية بتاريخ '+new Date(remote.updated_at).toLocaleString('ar-EG')+'. الرفع اليدوي سيستبدل النسخة السحابية الحالية، مع الاحتفاظ بنسخة سابقة إذا طبقت ترحيل SQL الجديد. هل راجعت البيانات وتريد المتابعة؟'))return;setCloudMessage('جارٍ رفع بياناتك المشفرة أثناء النقل إلى حسابك...');const payload=cloudPayload();const stamp=new Date().toISOString();const {error}=await cloudClient.from('road_user_data').upsert({user_id:user.id,payload,updated_at:stamp},{onConflict:'user_id'});if(error)throw error;cloudSyncPaused=false;localStorage.setItem(cloudLastSyncKey,JSON.stringify({direction:'push',at:stamp,remoteAt:stamp}));setCloudMessage('تم رفع بيانات هذا الجهاز بنجاح إلى السحابة. آخر رفع: '+new Date().toLocaleString('ar-EG'));setCloudStatus('متزامن سحابياً',true);toast('اكتملت المزامنة السحابية')}
   catch(err){setCloudMessage('لم يتم رفع البيانات: '+err.message,true)}
@@ -798,8 +884,7 @@ async function sendAIQuestion(){
   if(prompt.length>4000){aiStatus('السؤال طويل جداً؛ الحد الأقصى 4000 حرف.',true);return}
   if(!navigator.onLine){aiStatus('المساعد الذكي يحتاج إلى اتصال بالإنترنت.',true);return}
   if(!cloudClient){aiStatus('اضبط اتصال Supabase من الإعدادات أولاً.',true);return}
-  const {data:{session}}=await cloudClient.auth.getSession();
-  if(!session){aiStatus('سجّل الدخول برمز التحقق من قسم الإعدادات أولاً.',true);return}
+  try{await requireCloudUser()}catch(error){aiStatus(error.message,true);return}
   const send=$('aiSend');send.disabled=true;addAIMessage('user',prompt);$('aiPrompt').value='';
   aiConversation.push({role:'user',content:prompt});
   aiStatus('جارٍ إعداد الإجابة الهندسية...');
